@@ -1,0 +1,219 @@
+{
+  "cases": [
+    {
+      "case": {
+        "case_id": "rtl_counter_step2",
+        "design_name": "counter4",
+        "rtl_correct": "module counter(input clk, input rst, output reg [3:0] count);\n  always @(posedge clk) begin\n    if (rst) count <= 4'd0;\n    else     count <= count + 4'd1;\n  end\nendmodule",
+        "rtl_under_test": "module counter(input clk, input rst, output reg [3:0] count);\n  always @(posedge clk) begin\n    if (rst) count <= 4'd0;\n    else     count <= count + 4'd2;\n  end\nendmodule",
+        "assertion_correct": "assert property (@(posedge clk) disable iff (rst) count == $past(count) + 4'd1);",
+        "assertion_under_test": "assert property (@(posedge clk) disable iff (rst) count == $past(count) + 4'd1);",
+        "counterexample_summary": "Assertion failed at cycle 3 with rst=0. Trace: cycle 2 count=4'd2, cycle 3 count=4'd4. Assertion expected count == $past(count)+1 == 4'd3.",
+        "ground_truth": "CURRENT_SUBFUNCTION",
+        "spec_excerpt": "The 4-bit counter increments by exactly 1 on every rising clock edge while rst is low, and is cleared to 0 when rst is high."
+      },
+      "result": {
+        "predicted_location": "CURRENT_SUBFUNCTION",
+        "confidence": 0.99,
+        "observation": "RTL increments count by 2 on each non-reset clock edge (count <= count + 4'd2), whereas the specification requires incrementing by exactly 1.",
+        "attempts": [
+          "Checked specification which mandates increment by exactly 1 on rising clock edge while rst is low.",
+          "Checked assertion which expects count == $past(count) + 1, matching the specification.",
+          "Identified RTL code adding 4'd2 instead of 4'd1."
+        ],
+        "question": "Should the RTL count increment be changed from + 4'd2 to + 4'd1?"
+      }
+    },
+    {
+      "case": {
+        "case_id": "sva_wrong_delay",
+        "design_name": "sync_reg",
+        "rtl_correct": "module sync_reg(input clk, input rst, input [7:0] d, output reg [7:0] q);\n  always @(posedge clk) begin\n    if (rst) q <= 8'd0;\n    else     q <= d;\n  end\nendmodule",
+        "rtl_under_test": "module sync_reg(input clk, input rst, input [7:0] d, output reg [7:0] q);\n  always @(posedge clk) begin\n    if (rst) q <= 8'd0;\n    else     q <= d;\n  end\nendmodule",
+        "assertion_correct": "assert property (@(posedge clk) rst |-> ##1 (q == 8'd0));",
+        "assertion_under_test": "assert property (@(posedge clk) rst |-> ##0 (q == 8'd0));",
+        "counterexample_summary": "Assertion failed at cycle 5. rst=1 at cycle 5 and q=8'hA7 in the same cycle; q=8'd0 at cycle 6. Assertion required q==0 in the cycle rst was asserted.",
+        "ground_truth": "ASSERTION",
+        "spec_excerpt": "Reset is synchronous: when rst is high at a rising clock edge, q is cleared to 0 at the following cycle (q is a registered output)."
+      },
+      "result": {
+        "predicted_location": "ASSERTION",
+        "confidence": 0.98,
+        "observation": "The specification states that when rst is high at a rising clock edge, q is cleared to 0 at the following cycle. The RTL uses synchronous non-blocking assignment q <= 8'd0 on rst, clearing q in the next cycle (cycle 6), but the assertion checks for q == 0 in the same cycle (rst |-> ##0 q == 0).",
+        "attempts": [
+          "Checked RTL behavior: standard synchronous registered reset updates q on the next cycle, matching the spec.",
+          "Checked assertion: uses overlapping implication |-> ##0 requiring zero latency, which contradicts the spec requiring cleared output at the following cycle (|=> or ##1)."
+        ],
+        "question": "Should the assertion be updated from overlapping implication (|-> ##0) to non-overlapping implication (rst |=> q == 8'd0)?"
+      }
+    },
+    {
+      "case": {
+        "case_id": "ambig_addroundkey_slice",
+        "design_name": "aes_addroundkey",
+        "rtl_correct": "module key_expand(input clk, input [127:0] key_in, output [127:0] round_key);\n  // emits bytes in column-major order: round_key[127:120] = byte 0 (row0,col0)\n  assign round_key = key_in; // placeholder\nendmodule\nmodule add_round_key(input [127:0] state_in, input [127:0] round_key,\n                     output [127:0] state_out);\n  // consumes round_key slice-by-row: state_out[127:120] uses round_key[127:120]\n  assign state_out = state_in ^ round_key;\nendmodule",
+        "rtl_under_test": "module key_expand(input clk, input [127:0] key_in, output [127:0] round_key);\n  // emits bytes in column-major order: round_key[127:120] = byte 0 (row0,col0)\n  assign round_key = key_in; // placeholder\nendmodule\nmodule add_round_key(input [127:0] state_in, input [127:0] round_key,\n                     output [127:0] state_out);\n  // consumes round_key slice-by-row: state_out[127:120] uses round_key[127:120]\n  assign state_out = state_in ^ round_key;\nendmodule",
+        "assertion_correct": "assert property (@(posedge clk) state_out[127:120] == state_in[127:120] ^ round_key[127:120]);",
+        "assertion_under_test": "assert property (@(posedge clk) state_out[127:120] == state_in[127:120] ^ round_key[127:120]);",
+        "counterexample_summary": "Assertion failed at cycle 2. state_out[127:120]=8'h3C but state_in[127:120]^round_key[127:120]=8'h91. key_expand drives round_key[127:120] from key_in[127:120]; add_round_key XORs round_key[127:120] into state_out[127:120].",
+        "ground_truth": "UNCLEAR",
+        "spec_excerpt": "The round key is a 128-bit value. AddRoundKey XORs the round key into the 128-bit state. (The spec does not state the byte ordering of either vector.)"
+      },
+      "result": {
+        "predicted_location": "UNCLEAR",
+        "confidence": 0.85,
+        "observation": "The specification excerpt explicitly notes that it does not define the byte ordering for either the state or round key vectors. Meanwhile, key_expand assumes column-major byte ordering while add_round_key / the surrounding usage assumes row-major slicing, leading to conflicting interpretations between producer and consumer.",
+        "attempts": [
+          "Considered INSTRUCTIONS because the specification omits the byte-ordering convention necessary for integration.",
+          "Considered PREVIOUS_SUBFUNCTION or CURRENT_SUBFUNCTION, but neither module's ordering can be declared definitely correct without an authoritative specification.",
+          "Considered ASSERTION precedence or timing, but the fundamental conflict stems from the unresolved byte-ordering convention."
+        ],
+        "question": "What is the canonical byte ordering (column-major vs. row-major) intended for the 128-bit round_key and state interfaces across key_expand and add_round_key?"
+      }
+    }
+  ],
+  "consistency": {
+    "rtl_counter_step2": {
+      "truth": "CURRENT_SUBFUNCTION",
+      "runs": 1,
+      "predictions": {
+        "CURRENT_SUBFUNCTION": 1
+      },
+      "modal_prediction": "CURRENT_SUBFUNCTION",
+      "agreement": 1.0,
+      "conf_min": 0.99,
+      "conf_max": 0.99,
+      "conf_mean": 0.99
+    },
+    "sva_wrong_delay": {
+      "truth": "ASSERTION",
+      "runs": 1,
+      "predictions": {
+        "ASSERTION": 1
+      },
+      "modal_prediction": "ASSERTION",
+      "agreement": 1.0,
+      "conf_min": 0.98,
+      "conf_max": 0.98,
+      "conf_mean": 0.98
+    },
+    "ambig_addroundkey_slice": {
+      "truth": "UNCLEAR",
+      "runs": 1,
+      "predictions": {
+        "UNCLEAR": 1
+      },
+      "modal_prediction": "UNCLEAR",
+      "agreement": 1.0,
+      "conf_min": 0.85,
+      "conf_max": 0.85,
+      "conf_mean": 0.85
+    }
+  },
+  "per_category_accuracy": {
+    "CURRENT_SUBFUNCTION": {
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1.0
+    },
+    "ASSERTION": {
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1.0
+    },
+    "UNCLEAR": {
+      "correct": 1,
+      "total": 1,
+      "accuracy": 1.0
+    }
+  },
+  "confusion_matrix": {
+    "CURRENT_SUBFUNCTION": {
+      "CURRENT_SUBFUNCTION": 1
+    },
+    "ASSERTION": {
+      "ASSERTION": 1
+    },
+    "UNCLEAR": {
+      "UNCLEAR": 1
+    }
+  },
+  "threshold_sweep": [
+    {
+      "threshold": 0.5,
+      "auto_fraction": 1.0,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.0,
+      "escalated_by_true_category": {}
+    },
+    {
+      "threshold": 0.55,
+      "auto_fraction": 1.0,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.0,
+      "escalated_by_true_category": {}
+    },
+    {
+      "threshold": 0.6,
+      "auto_fraction": 1.0,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.0,
+      "escalated_by_true_category": {}
+    },
+    {
+      "threshold": 0.65,
+      "auto_fraction": 1.0,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.0,
+      "escalated_by_true_category": {}
+    },
+    {
+      "threshold": 0.7,
+      "auto_fraction": 1.0,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.0,
+      "escalated_by_true_category": {}
+    },
+    {
+      "threshold": 0.75,
+      "auto_fraction": 1.0,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.0,
+      "escalated_by_true_category": {}
+    },
+    {
+      "threshold": 0.8,
+      "auto_fraction": 1.0,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.0,
+      "escalated_by_true_category": {}
+    },
+    {
+      "threshold": 0.85,
+      "auto_fraction": 1.0,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.0,
+      "escalated_by_true_category": {}
+    },
+    {
+      "threshold": 0.9,
+      "auto_fraction": 0.6666666666666666,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.3333333333333333,
+      "escalated_by_true_category": {
+        "UNCLEAR": 1
+      }
+    },
+    {
+      "threshold": 0.95,
+      "auto_fraction": 0.6666666666666666,
+      "auto_accuracy": 1.0,
+      "escalated_fraction": 0.3333333333333333,
+      "escalated_by_true_category": {
+        "UNCLEAR": 1
+      }
+    }
+  ],
+  "backend": "gemini:gemini-3.8-flash",
+  "repeats": 1
+}

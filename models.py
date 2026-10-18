@@ -21,6 +21,7 @@ class InjectedCase:
     assertion_under_test: str    # == assertion_correct when the bug is on the RTL side
     counterexample_summary: str  # templated stand-in for a real FPV trace
     ground_truth: BugLocation
+    spec_excerpt: str = ""      # the spec sentence(s) the design/assertion should follow
 
     def to_dict(self):
         d = asdict(self)

@@ -1,4 +1,6 @@
 """LLM backends. AnthropicLLMClient is real; MockLLMClient only proves the harness runs."""
+import time
+import sys
 import json
 import os
 from abc import ABC, abstractmethod
@@ -46,3 +48,34 @@ class MockLLMClient(LLMClient):
             "attempts": ["(mock) scanned for keywords"],
             "question": "(mock) n/a",
         })
+DEFAULT_GEMINI_MODEL = os.environ.get("SPEC2V_GEMINI_MODEL", "gemini-2.5-flash")
+
+
+class GeminiLLMClient(LLMClient):
+    def __init__(self, model: str = DEFAULT_GEMINI_MODEL):
+        from google import genai  # lazy import
+        self._genai = genai
+        self._client = genai.Client()  # reads GEMINI_API_KEY
+        self.model = model
+
+    def complete(self, system: str, user: str) -> str:
+        from google.genai import types
+        last_err = None
+        for attempt in range(6):
+            try:
+                resp = self._client.models.generate_content(
+                    model=self.model,
+                    contents=user,
+                    config=types.GenerateContentConfig(system_instruction=system),
+                )
+                return resp.text or ""
+            except Exception as e:  # noqa: BLE001
+                msg = str(e)
+                if "503" in msg or "429" in msg or "UNAVAILABLE" in msg:
+                    last_err = e
+                    wait = 5 * (2 ** attempt)  # 5, 10, 20, 40, 80, 160 s
+                    print(f"  Gemini busy, retrying in {wait}s...", file=sys.stderr)
+                    time.sleep(wait)
+                    continue
+                raise
+        raise last_err

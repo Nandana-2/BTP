@@ -47,6 +47,8 @@ def build_cases():
             "Assertion failed at cycle 3 with rst=0. Trace: cycle 2 count=4'd2, "
             "cycle 3 count=4'd4. Assertion expected count == $past(count)+1 == 4'd3."),
         ground_truth=BugLocation.CURRENT_SUBFUNCTION,
+        spec_excerpt="The 4-bit counter increments by exactly 1 on every rising clock edge "
+                     "while rst is low, and is cleared to 0 when rst is high.",
     )
     c2 = InjectedCase(
         case_id="sva_wrong_delay",
@@ -59,6 +61,8 @@ def build_cases():
             "Assertion failed at cycle 5. rst=1 at cycle 5 and q=8'hA7 in the same "
             "cycle; q=8'd0 at cycle 6. Assertion required q==0 in the cycle rst was asserted."),
         ground_truth=BugLocation.ASSERTION,
+        spec_excerpt="Reset is synchronous: when rst is high at a rising clock edge, "
+                     "q is cleared to 0 at the following cycle (q is a registered output).",
     )
     c3 = InjectedCase(
         case_id="ambig_addroundkey_slice",
@@ -69,10 +73,12 @@ def build_cases():
         assertion_under_test=ARK_SVA,
         counterexample_summary=(
             "Assertion failed at cycle 2. state_out[127:120]=8'h3C but "
-            "state_in[127:120]^round_key[127:120]=8'h91. Byte at [127:120] of "
-            "round_key matches key_in byte 0 per key_expand's column-major layout, while "
-            "add_round_key's spec text describes row-wise slicing; the two descriptions "
-            "disagree on which byte [127:120] denotes."),
+            "state_in[127:120]^round_key[127:120]=8'h91. key_expand drives "
+            "round_key[127:120] from key_in[127:120]; add_round_key XORs round_key[127:120] "
+            "into state_out[127:120]."),
         ground_truth=BugLocation.UNCLEAR,
+        spec_excerpt="The round key is a 128-bit value. AddRoundKey XORs the round key into "
+                     "the 128-bit state. (The spec does not state the byte ordering of "
+                     "either vector.)",
     )
     return [c1, c2, c3]

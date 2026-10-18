@@ -1,4 +1,5 @@
 """Calibration metrics: per-category accuracy, confusion matrix, threshold routing."""
+import time
 from collections import Counter, defaultdict
 from models import BugLocation
 
@@ -6,8 +7,37 @@ THRESHOLDS = [round(0.5 + 0.05 * i, 2) for i in range(10)]  # 0.50 .. 0.95
 LABELS = [b.value for b in BugLocation]
 
 
-def run(agent, cases):
-    return [(c, agent.triage(c)) for c in cases]
+def run(agent, cases, repeats=1, sleep=0.0):
+    """Run every case `repeats` times. Returns a flat list of (case, result) pairs."""
+    pairs = []
+    for c in cases:
+        for _ in range(repeats):
+            pairs.append((c, agent.triage(c)))
+            if sleep:
+                time.sleep(sleep)
+    return pairs
+
+
+def consistency(pairs):
+    """Per case: how often the runs agree, and how much confidence varies."""
+    by_case = defaultdict(list)
+    for c, r in pairs:
+        by_case[c.case_id].append((c, r))
+    out = {}
+    for cid, runs in by_case.items():
+        preds = [r.predicted_location.value for _, r in runs]
+        confs = [r.confidence for _, r in runs]
+        modal, count = Counter(preds).most_common(1)[0]
+        out[cid] = {
+            "truth": runs[0][0].ground_truth.value,
+            "runs": len(runs),
+            "predictions": dict(Counter(preds)),
+            "modal_prediction": modal,
+            "agreement": count / len(runs),
+            "conf_min": min(confs), "conf_max": max(confs),
+            "conf_mean": sum(confs) / len(confs),
+        }
+    return out
 
 
 def per_category_accuracy(pairs):
@@ -52,7 +82,13 @@ def format_report(pairs):
                    f"pred={r.predicted_location.value:20s} conf={r.confidence:.2f}")
         if r.question:
             out.append(f"       Q: {r.question}")
-    out.append("\n=== Per-category accuracy ===")
+    cons = consistency(pairs)
+    if any(v["runs"] > 1 for v in cons.values()):
+        out.append("\n=== Run-to-run consistency ===")
+        for cid, v in cons.items():
+            out.append(f"{cid:28s} truth={v['truth']:20s} agree={v['agreement']:.0%} "
+                       f"conf {v['conf_min']:.2f}-{v['conf_max']:.2f}  {v['predictions']}")
+    out.append("\n=== Per-category accuracy (over all runs) ===")
     for g, s in per_category_accuracy(pairs).items():
         out.append(f"{g:22s} {s['correct']}/{s['total']}  ({s['accuracy']:.0%})")
     out.append("\n=== Confusion matrix (rows=truth, cols=predicted) ===")
@@ -73,6 +109,7 @@ def format_report(pairs):
 def to_json(pairs):
     return {
         "cases": [{"case": c.to_dict(), "result": r.to_dict()} for c, r in pairs],
+        "consistency": consistency(pairs),
         "per_category_accuracy": per_category_accuracy(pairs),
         "confusion_matrix": confusion_matrix(pairs),
         "threshold_sweep": threshold_sweep(pairs),
